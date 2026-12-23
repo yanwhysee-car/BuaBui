@@ -91,3 +91,7 @@ npm run preview
 依据新参考照片，已进一步重做龙头、鳞片、龙爪，并增加绿色檐口瓦当、滴水片、弯曲椽子、门廊雕饰带及灯笼。详见 [参考照片细节修整](docs/reference-carvings.md)。
 
 四根蟠龙柱、七棵庭院大树、四处花坛和左右钟鼓亭已加入，问杯页面可手动触发“晨钟”“暮鼓”。详见 [场景调整说明](docs/dragon-garden.md)。
+# 发布网页版
+
+安装 Node.js 和 Python 并运行 `npm ci` 后，每次修改前端只需运行 `npm run build:streamlit`。测试或构建失败时，命令会停止。成功后将源码和 `BuaBui-standalone.html` 一起提交并推送到 main。此命令不会自动上传文件。
+

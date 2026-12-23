@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "build": "tsc --noEmit && vite build",
+    "build:streamlit": "npm test && npm run build && python scripts/build-standalone-html.py",
     "test": "node --experimental-strip-types --test tests/core.test.ts tests/temple.test.ts tests/cup.test.ts tests/audio.test.ts tests/desktop.test.cjs",
     "desktop": "npm run build && electron .",
     "package:windows": "npm run build && node scripts/package-windows.mjs",
