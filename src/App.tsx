@@ -1,3 +1,4 @@
+import {chooseLights,lightFrame} from './lights';
 import { useEffect, useRef, useState } from 'react';
 import Scene, { castDuration, impactTimes } from './Scene';
 import { activateCeremony, emptyCeremony, migrateKeymap, defaultKeymap, keyNames, validCode, addCast, emptyRitual, inputStep, meaning, newSession, randomFaces, type Face, type Session } from './core';
@@ -114,12 +115,56 @@ export default function App() {
             setCast({ start: performance.now(), faces: f });
         }
     }
+
+    const [board,setBoard] = useState<Awaited<ReturnType<typeof chooseLights>>>();
+    const [wheel,setWheel] = useState(false);
+    const [flash,setFlash] = useState(false);
+    useEffect(()=>{
+        if (!wheel || panel || view !== 'ritual') return;
+        let last = -Infinity;
+        function turn(e:WheelEvent) {
+            if (e.ctrlKey || e.metaKey || !e.deltaY) return;
+            e.preventDefault();
+            if (performance.now()-last < 60) return;
+            last = performance.now();
+            const next=Math.max(0,Math.min(100,Math.round(volume*100)-Math.sign(e.deltaY)*5));
+            setVolume(next/100);
+            setEffect('音量 '+next+'%'+(sound?'':' · 静音'));
+        }
+        window.addEventListener('wheel',turn,{passive:false});
+        return ()=>window.removeEventListener('wheel',turn);
+    },[wheel,view,panel,volume,sound]);
+    useEffect(()=>{
+        if(!board)return;
+        return ()=>{void board.sendFeatureReport(18,lightFrame(0)).catch(()=>{}).finally(()=>board.close().catch(()=>{}))};
+    },[board]);
+    useEffect(()=>{
+        if(!board)return;
+        const state=view==='home'?0:flash?3:ritual.armed?1:ceremony.candles?2:0;
+        let active=true;
+        function send(value:number) {
+            board!.sendFeatureReport(18,lightFrame(value)).catch(()=>{
+                if(active){setBoard(undefined);say('灯光连接中断，请检查 USB 或使用独立版。')}
+            });
+        }
+        const refresh=()=>send(document.hidden?0:state);
+        refresh();
+        const timer=state?setInterval(refresh,2500):undefined;
+        document.addEventListener('visibilitychange',refresh);
+        return ()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',refresh)};
+    },[board,view,flash,ritual.armed,ceremony.candles]);
+    useEffect(()=>{if(flash){const timer=setTimeout(()=>setFlash(false),220);return ()=>clearTimeout(timer)}},[flash]);
     function action(key: number, pressed: boolean) {
         if (key === 2 || key === 3) {
             input(key === 2 ? 'left' : 'right', pressed);
             return;
         }
-        if (!pressed || held.current.busy || key === 8)
+        if (key === 8 && pressed && !held.current.busy && !panel && view === 'ritual') {
+            cancel();
+            setView('home');
+            return;
+        }
+        if (!pressed || held.current.busy || key === 8 || panel)
             return;
         void audio.current.unlock().catch(() => { });
         const next = activateCeremony(ceremonyRef.current, key);
@@ -203,6 +248,7 @@ export default function App() {
             if (reduced) {
                 if (t === 1 && !hits.has('reduced')) {
                     hits.add('reduced');
+                    setFlash(true);
                     audio.current.impact(0);
                     audio.current.impact(1);
                 }
@@ -213,6 +259,7 @@ export default function App() {
                         const id = `${i}-${j}`;
                         if (t >= at && !hits.has(id)) {
                             hits.add(id);
+                            if (j === 0 && i === 0) setFlash(true);
                             audio.current.impact(i, [1, .45, .2][j]);
                         }
                     });
@@ -339,7 +386,12 @@ export default function App() {
                         }
                     }}/></label></details><button disabled={ritual.busy} onClick={() => erase(s.id)}>删除记录</button></article>)}<div className="actions"><button onClick={() => download(JSON.stringify(history, null, 2), '跋桮-心念簿备份.json')}>导出所有记录</button><button disabled={ritual.busy} onClick={() => erase()}>清除本地记录</button></div></>}
  {panel === '闽南文化馆' && <><p className="intro">一对木筊，一方红砖庭院。<br />从器物与建筑，走进闽南的日常文化。</p><article className="culture"><h3>01 / 一平一凸，杯落有形</h3><p>筊常见为一对新月形器物，每枚有平面与凸面。地域称呼与仪式习惯会有不同，本产品采用常见的三种释义。</p><div className="omens">{Object.entries(meaning).map(([k, v]) => <div key={k}><strong>{k}</strong><small>{v.face}</small><p>{v.text}</p></div>)}</div><a href="https://collections.nmth.gov.tw/CollectionContent.aspx?a=132&rno=2003.001.0580.0001" target="_blank" rel="noreferrer">资料：国立台湾历史博物馆 · 筊杯藏品 ↗</a></article><article className="culture"><h3>02 / 红砖 · 温暖的建筑底色</h3><p>晋江科任村的传统建筑展示红砖、白石与木构的组合。庭院的红砖色来自这类闽南建筑语言。</p><a href="https://www.jinjiang.gov.cn/yxjj/szjj/jsjs/202406/t20240603_3043246.htm" target="_blank" rel="noreferrer">资料：晋江市人民政府 · 科任村 ↗</a></article><article className="culture"><h3>03 / 燕尾脊 · 向天空舒展</h3><p>屋脊两端上扬，像燕子的尾翼。数字庭院用简化的曲线表现这一建筑特征。</p></article><article className="culture"><h3>04 / 出砖入石 · 墙上的节奏</h3><p>砖与石交错构成墙面。晋江布政衙的相关介绍记录了这类墙体做法。庭院以程序纹理呈现其质感，不复制具体古建筑。</p><a href="https://www.jinjiang.gov.cn/yxjj/szjj/jsjs/202201/t20220127_2692310.htm" target="_blank" rel="noreferrer">资料：晋江市人民政府 · 布政衙 ↗</a></article><article className="culture"><h3>05 / 跋桮 · 名字里的乡音</h3><p>产品沿用「跋桮 BuaBui」作为品牌名。闽南语称呼、文字写法和读音因地区而异，语音示范等待当地说话者核对。</p></article><p className="muted">本体验用于文化体验和自我回顾。数字结果采用两枚独立等概率正反面，不代表真实木筊的物理概率。</p></>}
- {panel === '设置' && <><h3>感官体验</h3><label className="check"><input type="checkbox" checked={sound} onChange={e => setSound(e.target.checked)}/>开启声音</label><label>音量<input type="range" min="0" max="1" step=".05" value={volume} onChange={e => setVolume(Number(e.target.value))}/></label><label className="check"><input type="checkbox" checked={reduced} onChange={e => setReduced(e.target.checked)}/>减少动画</label><label className="check"><input type="checkbox" checked={low} onChange={e => setLow(e.target.checked)}/>轻量场景（降低渲染负担）</label><h3>按键映射</h3>{mappingReview && <div className="mapping-review" role="status"><p>旧版自定义按键已按原功能保留。点蜡烛使用未占用的数字键，请核对下方七项映射。</p><button onClick={() => setMappingReview(false)}>已核对映射</button></div>}<p>默认数字 1 点蜡烛，2/3 持筊，4 上三炷香，5 静心，6 杯记，7 添油；8 保留。两筊先后松开也只落一杯。</p><div className="keymap">{keyNames.map((n, i) => <button key={n} onClick={() => setMapping(i)}>{n}<kbd>{mapping === i ? '请按键…' : keymap[i]}</kbd></button>)}</div><h3>EasyInput V2.0 设备</h3><p>8 键与旋钮的输入桥接已预留。当前没有实板联调，原生固件协议和 5 灯控制尚未验证。</p><label>串口波特率<select value={baud} onChange={e => setBaud(Number(e.target.value))}>{[9600, 57600, 115200, 230400].map(n => <option key={n}>{n}</option>)}</select></label><label className="check"><input type="checkbox" checked={protocol} onChange={e => setProtocol(e.target.checked)}/>我的设备已输出本项目约定的换行 JSON 协议</label><code>{'{"key":2,"pressed":true} 或 {"rotary":1}'}</code><p>{device}</p><button disabled={!protocol || !serialSupported() || device === '连接中…'} onClick={async () => {
+ {panel === '设置' && <><h3>感官体验</h3><label className="check"><input type="checkbox" checked={sound} onChange={e => setSound(e.target.checked)}/>开启声音</label><label>音量<input type="range" min="0" max="1" step=".05" value={volume} onChange={e => setVolume(Number(e.target.value))}/></label><label className="check"><input type="checkbox" checked={reduced} onChange={e => setReduced(e.target.checked)}/>减少动画</label><label className="check"><input type="checkbox" checked={low} onChange={e => setLow(e.target.checked)}/>轻量场景（降低渲染负担）</label><h3>按键映射</h3>{mappingReview && <div className="mapping-review" role="status"><p>旧版自定义按键已按原功能保留。请核对下方八项映射。</p><button onClick={() => setMappingReview(false)}>已核对映射</button></div>}<p>默认数字 1 点蜡烛，2/3 持筊，4 上三炷香，5 静心，6 杯记，7 添油；8 返回首页并保留本次问事。两筊先后松开也只落一杯。</p><div className="keymap">{keyNames.map((n, i) => <button key={n} onClick={() => setMapping(i)}>{n}<kbd>{mapping === i ? '请按键…' : keymap[i]}</kbd></button>)}</div><h3>EasyInput V2.0 设备</h3><p>键盘模式直接使用，无需连接串口。</p><label className="check"><input type="checkbox" checked={wheel} onChange={e=>setWheel(e.target.checked)}/>旋钮调音量（本次开启，也响应鼠标滚轮）</label>
+<p>在问杯画面转动滚轮型旋钮，每步调整 5%。</p>
+<button onClick={async()=>{if(board){setBoard(undefined);return}
+try {const selected=await chooseLights(); if(selected){await selected.sendFeatureReport(18,lightFrame(2)).catch(async e=>{await selected.close();throw e});setBoard(selected)}}
+catch(e){say(e instanceof Error && e.message.includes('设备缺少')?e.message:'无法连接灯光，请用 Chrome 或 Edge 打开独立版并选择 EasyInput AI。')}}}>{board?'断开状态灯':'连接 USB 状态灯'}</button>
+<p>兼容 Maker 固件可显示点烛暖黄、持筊蓝色、落杯绿色。网页授权受限时请用独立版。灯光与旋钮需实板验证。</p><h3>串口桥接（可选）</h3><p>仅用于已适配下列协议的设备。</p><label>串口波特率<select value={baud} onChange={e => setBaud(Number(e.target.value))}>{[9600, 57600, 115200, 230400].map(n => <option key={n}>{n}</option>)}</select></label><label className="check"><input type="checkbox" checked={protocol} onChange={e => setProtocol(e.target.checked)}/>我的设备已输出本项目约定的换行 JSON 协议</label><code>{'{"key":2,"pressed":true} 或 {"rotary":1}'}</code><p>{device}</p><button disabled={!protocol || !serialSupported() || device === '连接中…'} onClick={async () => {
                     if (disconnect.current) {
                         await disconnect.current();
                         disconnect.current = undefined;

@@ -1,20 +1,24 @@
 export type Face = 'flat' | 'convex';
-export const defaultKeymap = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7'];
-export const keyNames = ['点蜡烛', '持左筊', '持右筊', '上三炷香', '静心', '杯记', '添油'];
+export const defaultKeymap = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'];
+export const keyNames = ['点蜡烛', '持左筊', '持右筊', '上三炷香', '静心', '杯记', '添油', '返回首页'];
 export const validCode = (code: string) => /^(Key[A-Z]|Digit[0-9]|Numpad[0-9])$/.test(code);
 export function migrateKeymap(value: unknown): {
     keymap: string[];
     review: boolean;
 } {
-    if (!Array.isArray(value) || ![6, 7].includes(value.length) || !value.every(c => typeof c === 'string' && validCode(c)) || new Set(value).size !== value.length)
+    if (!Array.isArray(value) || ![6, 7, 8].includes(value.length) || !value.every(c => typeof c === 'string' && validCode(c)) || new Set(value).size !== value.length)
         return { keymap: [...defaultKeymap], review: false };
-    if (value.length === 7)
+    if (value.length === 8)
         return { keymap: [...value], review: false };
     if (value.every((c, i) => c === defaultKeymap[i]))
         return { keymap: [...defaultKeymap], review: false };
+    if (value.length === 7) {
+        const extra = ['Digit8', ...defaultKeymap].find(k => !value.includes(k))!;
+        return {keymap:[...value,extra], review:extra !== 'Digit8'};
+    }
     // Preserve each old function's custom key; choose an unused key for candles.
     const free = [...defaultKeymap, 'Digit8', 'Digit9', 'Digit0'].find(c => !value.includes(c))!;
-    return { keymap: [free, value[1], value[2], value[0], value[3], value[4], value[5]], review: true };
+    return { keymap: [free, value[1], value[2], value[0], value[3], value[4], value[5], ['Digit8', ...defaultKeymap].find(k => k !== free && !value.includes(k))!], review: true };
 }
 export type Ceremony = {
     candles: boolean;

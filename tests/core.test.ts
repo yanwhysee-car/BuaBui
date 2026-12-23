@@ -48,11 +48,26 @@ test('default and custom keyboard settings migrate without losing function bindi
     const old = ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY'];
     const migrated = migrateKeymap(old);
     assert.equal(migrated.review, true);
-    assert.deepEqual(migrated.keymap.slice(1), ['KeyW', 'KeyE', 'KeyQ', 'KeyR', 'KeyT', 'KeyY']);
-    assert.equal(new Set(migrated.keymap).size, 7);
+    assert.deepEqual(migrated.keymap.slice(1,7), ['KeyW', 'KeyE', 'KeyQ', 'KeyR', 'KeyT', 'KeyY']);
+    assert.equal(new Set(migrated.keymap).size, 8);
     assert.deepEqual(migrateKeymap(migrated.keymap), { keymap: migrated.keymap, review: false });
     const collision = migrateKeymap(['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'KeyA']);
     assert.equal(collision.keymap[0], 'Digit6');
     for (const invalid of [['Tab', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'], Array(6).fill('Digit1'), null])
         assert.deepEqual(migrateKeymap(invalid).keymap, defaultKeymap);
+});
+import {lightFrame} from '../src/lights.ts';
+test('K8 migration preserves an existing Digit8 binding',()=>{
+ const old=['Digit8',...defaultKeymap.slice(1,7)];
+ const result=migrateKeymap(old);
+ assert.deepEqual(result.keymap,[...old,'Digit1']);
+ assert.equal(result.review,true);
+ assert.deepEqual(migrateKeymap(defaultKeymap.slice(0,7)).keymap,defaultKeymap);
+});
+test('status report is temporary and idle clears the timer',()=>{
+ const amber=lightFrame(2), idle=lightFrame(0);
+ assert.equal(amber.length,16);
+ assert.deepEqual([...amber.slice(0,4)],[1,2,0,0]);
+ assert.equal(new DataView(amber.buffer).getUint32(8,true),4500);
+ assert.equal(new DataView(idle.buffer).getUint32(8,true),0);
 });
