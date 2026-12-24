@@ -1,3 +1,5 @@
+import {Options, Summary, ChoicePicker} from './Decision';
+import {lean,describe} from './core';
 import {chooseLights,lightFrame} from './lights';
 import { useEffect, useRef, useState } from 'react';
 import Scene, { castDuration, impactTimes } from './Scene';
@@ -5,9 +7,9 @@ import { activateCeremony, emptyCeremony, migrateKeymap, defaultKeymap, keyNames
 import { AudioManager } from './audio';
 import { download, putSession, removeSession, sessions } from './storage';
 import { connectDevice, serialSupported } from './device';
-type Panel = '杯记' | '心念簿' | '杯落之后' | '闽南文化馆' | '设置';
+type Panel = '确定选项' | '杯记' | '心念簿' | '杯落之后' | '闽南文化馆' | '设置';
 export default function App() {
-    const [view, setView] = useState<'home' | 'ritual'>('home'), [panel, setPanel] = useState<Panel | null>(null), [session, setSession] = useState(newSession), [history, setHistory] = useState<Session[]>([]), [ready, setReady] = useState(false), [ritual, setRitual] = useState(emptyRitual), [faces, setFaces] = useState<[
+    const [view, setView] = useState<'home' | 'ritual'>('home'), [panel, setPanelState] = useState<Panel | null>(null), [session, setSession] = useState(newSession), [history, setHistory] = useState<Session[]>([]), [ready, setReady] = useState(false), [ritual, setRitual] = useState(emptyRitual), [faces, setFaces] = useState<[
         Face,
         Face
     ]>(['flat', 'convex']), [cast, setCast] = useState<{
@@ -22,6 +24,10 @@ export default function App() {
     ceremonyRef.current = ceremony;
     current.current = session;
     held.current = ritual;
+    function setPanel(next: Panel | null) {
+        setNotice('');
+        setPanelState(next);
+    }
     const say = (text: string) => setNotice(text);
     async function soundCourtyard(kind: 'bell' | 'drum') {
         try {
@@ -38,7 +44,7 @@ export default function App() {
             if (active) {
                 setSession(active);
                 current.current = active;
-                const last = active.casts.at(-1);
+                const last = active.decision && active.casts.at(-1);
                 if (last) {
                     setFaces([last.leftFace, last.rightFace]);
                     setRevealed(true);
@@ -102,7 +108,7 @@ export default function App() {
         setPanel(p);
     }
     function input(side: 'left' | 'right', pressed: boolean) {
-        if (!ready || view !== 'ritual' || panel)
+        if (!session.decision || !ready || view !== 'ritual' || panel)
             return;
         void audio.current.unlock().catch(() => { });
         const next = inputStep(held.current, side, pressed);
@@ -155,6 +161,7 @@ export default function App() {
     },[board,view,flash,ritual.armed,ceremony.candles]);
     useEffect(()=>{if(flash){const timer=setTimeout(()=>setFlash(false),220);return ()=>clearTimeout(timer)}},[flash]);
     function action(key: number, pressed: boolean) {
+        if (panel || view !== 'ritual' || !session.decision) return;
         if (key === 2 || key === 3) {
             input(key === 2 ? 'left' : 'right', pressed);
             return;
@@ -277,6 +284,9 @@ export default function App() {
         return () => cancelAnimationFrame(frame);
     }, [cast]);
     const result = session.casts.at(-1);
+    const d = session.decision;
+    const direction = result && lean(result.result);
+    const connection = device.startsWith('串口已') ? device : board ? 'USB 状态灯已连接' : '串口未连接 · 可用 USB 键盘或鼠标';
     async function save(end = false) {
         if (!session.casts.length) {
             say('先完成一次问杯，再保存。');
@@ -287,6 +297,7 @@ export default function App() {
         try {
             await queue.current;
             if (end) {
+                setView('home');
                 const fresh = newSession();
                 setSession(fresh);
                 current.current = fresh;
@@ -303,6 +314,7 @@ export default function App() {
         if (session.casts.length && !session.saved && !confirm('结束这次问事？杯记仍会作为本地草稿保留。'))
             return;
         update({ ...current.current, endedAt: new Date().toISOString() });
+        setView('home');
         const fresh = newSession();
         setSession(fresh);
         current.current = fresh;
@@ -317,6 +329,7 @@ export default function App() {
             await removeSession(id);
             setHistory(h => id ? h.filter(s => s.id !== id) : []);
             if (!id || id === current.current.id) {
+                setView('home');
                 const fresh = newSession();
                 setSession(fresh);
                 current.current = fresh;
@@ -354,7 +367,7 @@ export default function App() {
                 setView('home');
             }
         }}>跋桮 <small>BuaBui</small></button><nav><button onClick={() => open('闽南文化馆')}>文化馆</button><button onClick={() => open('心念簿')}>心念簿</button><button onClick={() => open('设置')}>设置</button><button aria-label={sound ? '关闭声音' : '开启声音'} onClick={() => setSound(s => !s)}>{sound ? '声音开' : '声音关'}</button></nav></header>
- {view === 'home' ? <><section className="home-copy"><p className="eyebrow">在红砖与燕尾脊之间</p><h1>一念起，<br />一杯落。</h1><p>静心片刻，默念所问。</p><button className="primary" disabled={!ready} onClick={() => { setView('ritual'); void audio.current.unlock().catch(() => { }); }}>开始问杯 <span>↗</span></button></section><footer className="home-footer"><span>数字闽南文化 · 沉浸式问杯体验</span><span>红砖 / 燕尾脊 / 出砖入石</span></footer></> : <><section className="ritual-heading"><p className="eyebrow">问杯 · {quiet ? '静心时刻' : '心有所念，无须言说'}</p><h1>{ritual.busy ? '听，杯落。' : ritual.armed ? '准备好了，松开双筊。' : ritual.left || ritual.right ? '再持起另一枚筊。' : '请在心中默念所问之事'}</h1><p className="ceremony-guide">点蜡烛 → 上三炷香 → 掷筊 · 也可直接问杯</p><p>同一次问事 · 已落 {session.casts.length} 杯</p></section>{revealed && result && <section className="result-card" aria-live="polite"><p>第 {result.sequenceNumber} 杯 · {meaning[result.result].face}</p><h2>{result.result}</h2><p>{meaning[result.result].text}</p><button onClick={() => open('杯落之后')}>杯落之后，看看心里的感受 →</button></section>}<section className="ritual-controls"><div className="hold-row"><button className={`hold ${ritual.left ? 'held' : ''}`} disabled={ritual.busy} {...holds('left')}>持左筊 <kbd>{keymap[1].replace('Digit', '')}</kbd></button><span>双手持起<br />松手掷杯</span><button className={`hold ${ritual.right ? 'held' : ''}`} disabled={ritual.busy} {...holds('right')}>持右筊 <kbd>{keymap[2].replace('Digit', '')}</kbd></button></div><button className="single-hand" disabled={ritual.busy} onClick={() => {
+ {view === 'home' ? <><section className="home-copy"><p className="eyebrow">在红砖与燕尾脊之间</p><h1>一念起，<br />一杯落。</h1><p>写下两个选项，杯落后由你决定。</p><button className="primary" disabled={!ready} onClick={() => { if (d) setView('ritual'); else open('确定选项'); void audio.current.unlock().catch(() => { }); }}>开始问杯 <span>↗</span></button></section><footer className="home-footer"><span>数字闽南文化 · 沉浸式问杯体验</span><span>红砖 / 燕尾脊 / 出砖入石</span></footer></> : <><section className="ritual-heading"><p className="eyebrow">问杯 · {quiet ? '静心时刻' : '心有所念，无须言说'}</p><h1>{ritual.busy ? '听，杯落。' : ritual.armed ? '准备好了，松开双筊。' : ritual.left || ritual.right ? '再持起另一枚筊。' : '请在心中默念所问之事'}</h1>{d && <div className="locked">圣筊 → {describe(d,'A')}　阴筊 → {describe(d,'B')}　笑筊 → 缩问</div>}<p className="ceremony-guide">点蜡烛 → 上三炷香 → 掷筊 · 也可直接问杯</p><p>已落 {session.casts.length} 杯 · {connection}</p></section>{revealed && result && <section className="result-card" aria-live="polite"><p>第 {result.sequenceNumber} 杯 · {meaning[result.result].face}</p><h2>{result.result}</h2><p><span>{direction && d ? '杯象倾向 '+describe(d,direction)+'，最终由你决定。':'问题还没问清。试着只问今天能做的一件事。'}</span></p><button onClick={() => open('杯落之后')}>记录感受与最终选择 →</button>{!direction && <button onClick={()=>open('确定选项')}>缩小问题，重新问杯</button>}</section>}<section className="ritual-controls"><div className="hold-row"><button className={`hold ${ritual.left ? 'held' : ''}`} disabled={ritual.busy} {...holds('left')}>持左筊 <kbd>{keymap[1].replace('Digit', '')}</kbd></button><span>双手持起<br />松手掷杯</span><button className={`hold ${ritual.right ? 'held' : ''}`} disabled={ritual.busy} {...holds('right')}>持右筊 <kbd>{keymap[2].replace('Digit', '')}</kbd></button></div><button className="single-hand" disabled={ritual.busy} onClick={() => {
                 if (ritual.armed) {
                     input('left', false);
                     input('right', false);
@@ -364,12 +377,19 @@ export default function App() {
                     input('right', true);
                 }
             }}>{ritual.armed ? '松手掷杯' : '单手模式：持起双筊'}</button><div className="tools"><button disabled={ritual.busy} aria-pressed={ceremony.candles} onClick={() => action(1, true)}>{ceremony.candles ? "蜡烛已点" : "点蜡烛"}</button><button disabled={ritual.busy} aria-pressed={ceremony.incense} onClick={() => action(4, true)}>{ceremony.incense ? "三炷香已上" : "上三炷香"}</button><button disabled={ritual.busy} onClick={() => action(5, true)}>{quiet ? '离开静心' : '静心'}</button><button onClick={() => open('杯记')}>杯记 {session.casts.length}</button><button disabled={ritual.busy} aria-pressed={ceremony.lamp} onClick={() => action(7, true)}>添油</button><button disabled={ritual.busy} onClick={() => void soundCourtyard('bell')}>晨钟</button><button disabled={ritual.busy} onClick={() => void soundCourtyard('drum')}>暮鼓</button><button disabled={ritual.busy} onClick={finish}>结束问事</button></div></section></>}
- {effect && <div className="ritual-effect" aria-live="polite">{effect}</div>}{notice && <div className="toast" role="status">{notice}</div>}
+ {effect && <div className="ritual-effect" aria-live="polite">{effect}</div>}{!panel && notice && <div className="toast" role="status">{notice}</div>}
  {panel && <dialog ref={dialog} className="panel" onCancel={() => { setPanel(null); setMapping(null); }}><div className="panel-top"><div><p className="eyebrow">跋桮 BuaBui</p><h2>{panel}</h2></div><button aria-label="关闭" onClick={() => { setPanel(null); setMapping(null); }}>×</button></div><div className="panel-body">{notice && <p className="panel-notice" role="status">{notice}</p>}
- {panel === '杯记' && <><p>一件心事，可以问很多杯。这里按落杯顺序保留本次记录。</p><ol className="cast-list">{session.casts.map(x => <li key={x.id}><span>第 {x.sequenceNumber} 杯</span><strong>{x.result}</strong><span>{meaning[x.result].face}</span><time>{new Date(x.timestamp).toLocaleTimeString('zh-CN')}</time></li>)}</ol>{!session.casts.length && <p className="empty">还没有杯落。心念准备好了，再开始。</p>}<div className="actions"><button className="primary" disabled={ritual.busy} onClick={() => save()}>保存到心念簿</button><button disabled={!session.casts.length} onClick={share}>分享杯记</button><button onClick={() => download(JSON.stringify(current.current, null, 2), '跋桮-本次杯记.json')}>导出本次</button><button disabled={ritual.busy} onClick={() => save(true)}>保存并结束</button></div><p className="muted">分享卡片只含日期和杯序，不包含心事、感受与笔记。</p></>}
- {panel === '杯落之后' && <><p>看到结果的第一瞬间，你心里是什么感觉？</p><label>此刻感受<select value={session.feeling} onChange={e => update({ ...current.current, feeling: e.target.value })}><option value="">可以暂时不选</option>{['安心', '失落', '犹豫', '释然', '仍想再等等'].map(x => <option key={x}>{x}</option>)}</select></label><label>这次所念（可选）<input maxLength={240} value={session.question} onChange={e => update({ ...current.current, question: e.target.value })} placeholder="不必说出来，也可以留在心里"/></label><label>给自己的几句话<textarea maxLength={4000} rows={5} value={session.note} onChange={e => update({ ...current.current, note: e.target.value })}/></label><blockquote>这个结果让你更靠近自己的期待了吗？<br />眼下有什么小事，是你可以亲手做的？</blockquote><p className="muted">这是自我回顾提示。AI 尚未接入。</p><button className="primary" disabled={ritual.busy} onClick={() => save()}>保存这份心念</button></>}
- {panel === '心念簿' && <><p>记录保存在当前浏览器中。清除浏览器数据会清除记录，可以先导出备份。</p>{history.length === 0 && <p className="empty">心念簿还空着，等你留下一次问杯。</p>}{history.map(s => <article className="record" key={s.id}><div><time>{new Date(s.startedAt).toLocaleString('zh-CN')}</time><small>{s.saved ? '已保存' : '草稿'} · {s.casts.length} 杯</small></div><h3>{s.question || '心有所念，无须言说'}</h3><p>{s.casts.map(x => `${x.sequenceNumber}.${x.result}`).join(' / ') || '尚未掷杯'}</p><p>{s.feeling} {s.note}</p><details><summary>编辑心念</summary><label>所念<input maxLength={240} defaultValue={s.question} onBlur={e => {
-                        const n = { ...s, question: e.target.value };
+ {panel === '确定选项' && <Options previous={session} confirm={(decision,question)=>{
+     if(session.casts.length || session.decision || history.some(x=>x.id===session.id)) update({...session,endedAt:new Date().toISOString()});
+     update({...newSession(),decision,question});
+     setRevealed(false);
+     setPanel(null);
+     setView('ritual');
+ }}/>}
+ {panel === '杯记' && <><Summary s={session}/><p>一件心事，可以问很多杯。这里按落杯顺序保留本次记录。</p><ol className="cast-list">{session.casts.map(x => <li key={x.id}><span>第 {x.sequenceNumber} 杯</span><strong>{x.result}</strong><span>{meaning[x.result].face}</span><time>{new Date(x.timestamp).toLocaleTimeString('zh-CN')}</time></li>)}</ol>{!session.casts.length && <p className="empty">还没有杯落。心念准备好了，再开始。</p>}<div className="actions"><button className="primary" disabled={ritual.busy} onClick={() => save()}>保存到心念簿</button><button disabled={!session.casts.length} onClick={share}>分享杯记</button><button onClick={() => download(JSON.stringify(current.current, null, 2), '跋桮-本次杯记.json')}>导出本次</button><button disabled={ritual.busy} onClick={() => save(true)}>保存并结束</button></div><p className="muted">分享卡片只含日期和杯序，不包含心事、感受与笔记。</p></>}
+ {panel === '杯落之后' && <><p>看到结果的第一瞬间，你心里是什么感觉？</p><label>此刻感受<select value={session.feeling} onChange={e => update({ ...current.current, feeling: e.target.value })}><option value="">可以暂时不选</option>{['安心', '失落', '犹豫', '释然', '仍想再等等'].map(x => <option key={x}>{x}</option>)}</select></label>{d && result && <ChoicePicker s={session} c={result} update={update}/>}<label>这次所念（可选）<input readOnly={!!d} maxLength={240} value={session.question} onChange={e => update({ ...current.current, question: e.target.value })} placeholder="不必说出来，也可以留在心里"/></label><label>给自己的几句话<textarea maxLength={4000} rows={5} value={session.note} onChange={e => update({ ...current.current, note: e.target.value })}/></label><blockquote>这个结果让你更靠近自己的期待了吗？<br />眼下有什么小事，是你可以亲手做的？</blockquote><p className="muted">这是自我回顾提示。AI 尚未接入。</p><button className="primary" disabled={ritual.busy} onClick={() => save()}>保存这份心念</button></>}
+ {panel === '心念簿' && <><p>记录保存在当前浏览器中。清除浏览器数据会清除记录，可以先导出备份。</p>{history.length === 0 && <p className="empty">心念簿还空着，等你留下一次问杯。</p>}{history.map(s => <article className="record" key={s.id}><div><time>{new Date(s.startedAt).toLocaleString('zh-CN')}</time><small>{s.saved ? '已保存' : '草稿'} · {s.casts.length} 杯</small></div><h3>{s.question || '心有所念，无须言说'}</h3><p>{s.casts.map(x => `${x.sequenceNumber}.${x.result}`).join(' / ') || '尚未掷杯'}</p><Summary s={s}/><p>{s.feeling} {s.note}</p><details><summary>编辑心念</summary><label>所念<input readOnly={!!s.decision} maxLength={240} defaultValue={s.question} onBlur={e => {
+                        if(s.decision)return; const n = { ...s, question: e.target.value };
                         if (n.id === current.current.id)
                             update(n);
                         else {
@@ -386,7 +406,7 @@ export default function App() {
                         }
                     }}/></label></details><button disabled={ritual.busy} onClick={() => erase(s.id)}>删除记录</button></article>)}<div className="actions"><button onClick={() => download(JSON.stringify(history, null, 2), '跋桮-心念簿备份.json')}>导出所有记录</button><button disabled={ritual.busy} onClick={() => erase()}>清除本地记录</button></div></>}
  {panel === '闽南文化馆' && <><p className="intro">一对木筊，一方红砖庭院。<br />从器物与建筑，走进闽南的日常文化。</p><article className="culture"><h3>01 / 一平一凸，杯落有形</h3><p>筊常见为一对新月形器物，每枚有平面与凸面。地域称呼与仪式习惯会有不同，本产品采用常见的三种释义。</p><div className="omens">{Object.entries(meaning).map(([k, v]) => <div key={k}><strong>{k}</strong><small>{v.face}</small><p>{v.text}</p></div>)}</div><a href="https://collections.nmth.gov.tw/CollectionContent.aspx?a=132&rno=2003.001.0580.0001" target="_blank" rel="noreferrer">资料：国立台湾历史博物馆 · 筊杯藏品 ↗</a></article><article className="culture"><h3>02 / 红砖 · 温暖的建筑底色</h3><p>晋江科任村的传统建筑展示红砖、白石与木构的组合。庭院的红砖色来自这类闽南建筑语言。</p><a href="https://www.jinjiang.gov.cn/yxjj/szjj/jsjs/202406/t20240603_3043246.htm" target="_blank" rel="noreferrer">资料：晋江市人民政府 · 科任村 ↗</a></article><article className="culture"><h3>03 / 燕尾脊 · 向天空舒展</h3><p>屋脊两端上扬，像燕子的尾翼。数字庭院用简化的曲线表现这一建筑特征。</p></article><article className="culture"><h3>04 / 出砖入石 · 墙上的节奏</h3><p>砖与石交错构成墙面。晋江布政衙的相关介绍记录了这类墙体做法。庭院以程序纹理呈现其质感，不复制具体古建筑。</p><a href="https://www.jinjiang.gov.cn/yxjj/szjj/jsjs/202201/t20220127_2692310.htm" target="_blank" rel="noreferrer">资料：晋江市人民政府 · 布政衙 ↗</a></article><article className="culture"><h3>05 / 跋桮 · 名字里的乡音</h3><p>产品沿用「跋桮 BuaBui」作为品牌名。闽南语称呼、文字写法和读音因地区而异，语音示范等待当地说话者核对。</p></article><p className="muted">本体验用于文化体验和自我回顾。数字结果采用两枚独立等概率正反面，不代表真实木筊的物理概率。</p></>}
- {panel === '设置' && <><h3>感官体验</h3><label className="check"><input type="checkbox" checked={sound} onChange={e => setSound(e.target.checked)}/>开启声音</label><label>音量<input type="range" min="0" max="1" step=".05" value={volume} onChange={e => setVolume(Number(e.target.value))}/></label><label className="check"><input type="checkbox" checked={reduced} onChange={e => setReduced(e.target.checked)}/>减少动画</label><label className="check"><input type="checkbox" checked={low} onChange={e => setLow(e.target.checked)}/>轻量场景（降低渲染负担）</label><h3>按键映射</h3>{mappingReview && <div className="mapping-review" role="status"><p>旧版自定义按键已按原功能保留。请核对下方八项映射。</p><button onClick={() => setMappingReview(false)}>已核对映射</button></div>}<p>默认数字 1 点蜡烛，2/3 持筊，4 上三炷香，5 静心，6 杯记，7 添油；8 返回首页并保留本次问事。两筊先后松开也只落一杯。</p><div className="keymap">{keyNames.map((n, i) => <button key={n} onClick={() => setMapping(i)}>{n}<kbd>{mapping === i ? '请按键…' : keymap[i]}</kbd></button>)}</div><h3>EasyInput V2.0 设备</h3><p>键盘模式直接使用，无需连接串口。</p><label className="check"><input type="checkbox" checked={wheel} onChange={e=>setWheel(e.target.checked)}/>旋钮调音量（本次开启，也响应鼠标滚轮）</label>
+ {panel === '设置' && <><h3>感官体验</h3><label className="check"><input type="checkbox" checked={sound} onChange={e => setSound(e.target.checked)}/>开启声音</label><label>音量<input type="range" min="0" max="1" step=".05" value={volume} onChange={e => setVolume(Number(e.target.value))}/></label><label className="check"><input type="checkbox" checked={reduced} onChange={e => setReduced(e.target.checked)}/>减少动画</label><label className="check"><input type="checkbox" checked={low} onChange={e => setLow(e.target.checked)}/>轻量场景（降低渲染负担）</label><h3>按键映射</h3>{mappingReview && <div className="mapping-review" role="status"><p>旧版自定义按键已按原功能保留。请核对下方八项映射。</p><button onClick={() => setMappingReview(false)}>已核对映射</button></div>}<p>默认数字 1 点蜡烛，2/3 持筊，4 上三炷香，5 静心，6 杯记，7 添油；8 返回首页并保留本次问事。两筊先后松开也只落一杯。</p><div className="keymap">{keyNames.map((n, i) => <button key={n} onClick={() => setMapping(i)}>{n}<kbd>{mapping === i ? '请按键…' : keymap[i]}</kbd></button>)}</div><h3>EasyInput V2.0 设备</h3><p>{connection}。USB 键盘模式直接使用，网页无法单独识别普通键盘设备。</p><label className="check"><input type="checkbox" checked={wheel} onChange={e=>setWheel(e.target.checked)}/>旋钮调音量（本次开启，也响应鼠标滚轮）</label>
 <p>在问杯画面转动滚轮型旋钮，每步调整 5%。</p>
 <button onClick={async()=>{if(board){setBoard(undefined);return}
 try {const selected=await chooseLights(); if(selected){await selected.sendFeatureReport(18,lightFrame(2)).catch(async e=>{await selected.close();throw e});setBoard(selected)}}
@@ -400,6 +420,7 @@ catch(e){say(e instanceof Error && e.message.includes('设备缺少')?e.message:
                     setDevice('连接中…');
                     try {
                         disconnect.current = await connectDevice(baud, d => {
+                            setDevice('串口已连接 · 已收到数据');
                             if ('rotary' in d)
                                 setVolume(v => Math.max(0, Math.min(1, v + d.rotary * .05)));
                             else
