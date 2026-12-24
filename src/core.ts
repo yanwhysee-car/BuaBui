@@ -32,6 +32,7 @@ export function activateCeremony(state: Ceremony, key: number): Ceremony {
 }
 export type Result = '圣筊' | '笑筊' | '阴筊';
 export type Cast = {
+    choice?: Choice;
     id: string;
     sessionId: string;
     sequenceNumber: number;
@@ -41,6 +42,7 @@ export type Cast = {
     result: Result;
 };
 export type Session = {
+    decision?: Decision;
     id: string;
     startedAt: string;
     endedAt?: string;
@@ -95,3 +97,19 @@ export const meaning: Record<Result, {
     '笑筊': { face: '两平', text: '常见传统释义为未得明确回应，可以重新整理所问之事。' },
     '阴筊': { face: '两凸', text: '常见传统释义为否定或不允准。可以留一点时间，再回看心里的期待。' },
 };
+export type Decision = { template: '做不做' | '二选一' | '先后顺序'; A: string; B: string };
+export type Choice = 'A' | 'B' | '待定';
+export function lockDecision(d: Decision): Decision | undefined {
+    const A = d.A.trim(), B = d.B.trim();
+    if (A && B && A !== B) return { ...d, A, B };
+}
+export function lean(result: Result) {
+    return result === '圣筊' ? 'A' : result === '阴筊' ? 'B' : undefined;
+}
+export function describe(d: Decision, side?: Choice) {
+    if (!side || side === '待定') return side ?? '未记录';
+    return side + ' · ' + (d.template === '先后顺序' ? '先' : '') + d[side];
+}
+export function choose(s: Session, id: string, choice: Choice): Session {
+    return { ...s, casts: s.casts.map(c => c.id === id ? {...c, choice} : c) };
+}

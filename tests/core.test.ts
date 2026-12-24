@@ -71,3 +71,20 @@ test('status report is temporary and idle clears the timer',()=>{
  assert.equal(new DataView(amber.buffer).getUint32(8,true),4500);
  assert.equal(new DataView(idle.buffer).getUint32(8,true),0);
 });
+import {lockDecision, lean, choose, describe} from '../src/core.ts';
+test('trim options, reject blanks and duplicate options, map all results',()=>{
+ const d={template:'先后顺序' as const,A:' 运动 ',B:'阅读'};
+ assert.equal(lockDecision({...d,A:' '}),undefined);
+ assert.equal(lockDecision({...d,B:'运动'}),undefined);
+ assert.equal(describe(lockDecision(d)!,'A'),'A · 先运动');
+ assert.deepEqual([lean('圣筊'),lean('阴筊'),lean('笑筊')],['A','B',undefined]);
+});
+test('old records need no migration and choices belong to individual casts',()=>{
+ const old=addCast(newSession(),['flat','flat']);
+ assert.equal(old.decision,undefined);
+ const s=addCast(addCast({...newSession(),decision:{template:'做不做',A:'做',B:'暂不做'}},['flat','convex']),['convex','convex']);
+ const changed=choose(choose(s,s.casts[0].id,'B'),s.casts[1].id,'待定');
+ assert.deepEqual(changed.casts.map(c=>c.choice),['B','待定']);
+ assert.equal(s.casts[0].choice,undefined);
+ assert.equal(lean(changed.casts[0].result),'A');
+});
