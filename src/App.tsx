@@ -9,7 +9,7 @@ import { download, putSession, removeSession, sessions } from './storage';
 import { connectDevice, serialSupported } from './device';
 type Panel = '确定选项' | '杯记' | '心念簿' | '杯落之后' | '闽南文化馆' | '设置';
 export default function App() {
-    const [view, setView] = useState<'home' | 'ritual'>('home'), [panel, setPanel] = useState<Panel | null>(null), [session, setSession] = useState(newSession), [history, setHistory] = useState<Session[]>([]), [ready, setReady] = useState(false), [ritual, setRitual] = useState(emptyRitual), [faces, setFaces] = useState<[
+    const [view, setView] = useState<'home' | 'ritual'>('home'), [panel, setPanelState] = useState<Panel | null>(null), [session, setSession] = useState(newSession), [history, setHistory] = useState<Session[]>([]), [ready, setReady] = useState(false), [ritual, setRitual] = useState(emptyRitual), [faces, setFaces] = useState<[
         Face,
         Face
     ]>(['flat', 'convex']), [cast, setCast] = useState<{
@@ -24,6 +24,10 @@ export default function App() {
     ceremonyRef.current = ceremony;
     current.current = session;
     held.current = ritual;
+    function setPanel(next: Panel | null) {
+        setNotice('');
+        setPanelState(next);
+    }
     const say = (text: string) => setNotice(text);
     async function soundCourtyard(kind: 'bell' | 'drum') {
         try {
@@ -373,7 +377,7 @@ export default function App() {
                     input('right', true);
                 }
             }}>{ritual.armed ? '松手掷杯' : '单手模式：持起双筊'}</button><div className="tools"><button disabled={ritual.busy} aria-pressed={ceremony.candles} onClick={() => action(1, true)}>{ceremony.candles ? "蜡烛已点" : "点蜡烛"}</button><button disabled={ritual.busy} aria-pressed={ceremony.incense} onClick={() => action(4, true)}>{ceremony.incense ? "三炷香已上" : "上三炷香"}</button><button disabled={ritual.busy} onClick={() => action(5, true)}>{quiet ? '离开静心' : '静心'}</button><button onClick={() => open('杯记')}>杯记 {session.casts.length}</button><button disabled={ritual.busy} aria-pressed={ceremony.lamp} onClick={() => action(7, true)}>添油</button><button disabled={ritual.busy} onClick={() => void soundCourtyard('bell')}>晨钟</button><button disabled={ritual.busy} onClick={() => void soundCourtyard('drum')}>暮鼓</button><button disabled={ritual.busy} onClick={finish}>结束问事</button></div></section></>}
- {effect && <div className="ritual-effect" aria-live="polite">{effect}</div>}{notice && <div className="toast" role="status">{notice}</div>}
+ {effect && <div className="ritual-effect" aria-live="polite">{effect}</div>}{!panel && notice && <div className="toast" role="status">{notice}</div>}
  {panel && <dialog ref={dialog} className="panel" onCancel={() => { setPanel(null); setMapping(null); }}><div className="panel-top"><div><p className="eyebrow">跋桮 BuaBui</p><h2>{panel}</h2></div><button aria-label="关闭" onClick={() => { setPanel(null); setMapping(null); }}>×</button></div><div className="panel-body">{notice && <p className="panel-notice" role="status">{notice}</p>}
  {panel === '确定选项' && <Options previous={session} confirm={(decision,question)=>{
      if(session.casts.length || session.decision || history.some(x=>x.id===session.id)) update({...session,endedAt:new Date().toISOString()});
